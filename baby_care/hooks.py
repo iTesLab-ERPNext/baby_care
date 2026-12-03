@@ -83,6 +83,8 @@ permission_query_conditions = {
     "Medical Record": _perm + "get_medical_record_access_conditions",
     "Health Incident": _perm + "get_health_incident_conditions",
     "Child Document": _perm + "get_child_document_conditions",
+    "Teacher Attendance": _perm + "get_teacher_attendance_conditions",
+    "Teacher Salary Slip": _perm + "get_teacher_salary_slip_conditions",
 }
 
 has_permission = {
@@ -94,6 +96,8 @@ has_permission = {
     "Medical Record": _perm + "has_medical_record_permission",
     "Health Incident": _perm + "has_health_incident_permission",
     "Child Document": _perm + "has_child_document_permission",
+    "Teacher Attendance": _perm + "has_teacher_hr_permission",
+    "Teacher Salary Slip": _perm + "has_teacher_hr_permission",
 }
 
 website_route_rules = []

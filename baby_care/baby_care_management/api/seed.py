@@ -152,9 +152,58 @@ DEMO_PARENTS = (
     # first, last, relationship, mobile, app login
     ("Sara", "Ben Ali [TEST]", "Mother", "+21620111111", "sara@babycare.demo"),
     ("Karim", "Trabelsi [TEST]", "Father", "+21620222222", "karim@babycare.demo"),
-    ("Amira", "Sami [TEST]", "Mother", "+21620333333", "amira@babycare.demo"),
+    ("Amira", "Haddad [TEST]", "Mother", "+21620333333", "amira@babycare.demo"),
     ("Mehdi", "Ben Ali [TEST]", "Father", "+21620444444", None),  # second parent of Adam & Lina, no app login
 )
+
+
+def _build_hr_demo(track, teachers):
+    """Teacher attendance from the first day of last month to today, and last month's salary slips."""
+    from frappe.utils import get_first_day
+
+    from baby_care.baby_care_management.utils import hr
+
+    start = get_first_day(add_months(today(), -1))
+    day, n = getdate(start), 0
+    end = getdate(today())
+    while day <= end:
+        if day.weekday() < 5:  # Monday–Friday
+            for k, t in enumerate(teachers):
+                h, m = (int(x) for x in str(t.shift_start or "08:00:00").split(":")[:2])
+                at = lambda minutes: f"{(h * 60 + m + minutes) // 60:02d}:{(h * 60 + m + minutes) % 60:02d}:00"
+                status, cin, cout, leave = "Present", at(-5 + (n * 3 + k) % 9), None, None
+                pick = (n + k * 7) % 23
+                if pick == 3:
+                    cin = at(25)  # becomes "Late" automatically
+                elif pick == 9:
+                    status, cin = "Absent", None
+                elif pick == 14:
+                    status, cin, cout = "Half Day", at(0), at(240)
+                elif pick == 19:
+                    status, cin, leave = "On Leave", None, "Sick Leave"
+                if status in ("Present",) and day < end:
+                    cout = str(t.shift_end or "17:00:00")
+                _insert({"doctype": "Teacher Attendance", "teacher": t.name, "attendance_date": day, "status": status,
+                         "check_in": cin, "check_out": cout, "leave_type": leave}, track)
+            n += 1
+        day = add_days(day, 1)
+
+    # last month's salary slips: one paid, one submitted (to pay)
+    for k, t in enumerate(teachers):
+        slip = frappe.new_doc("Teacher Salary Slip")
+        slip.update({"teacher": t.name, "start_date": start, "end_date": frappe.utils.get_last_day(start), "posting_date": today(),
+                     "currency": hr.currency(), "working_days": 22, "base_salary": t.base_salary, "social_security_rate": 9.18,
+                     "payment_mode": t.payment_mode})
+        slip.append("earnings", {"component": "Prime de transport", "amount": 60})
+        if k == 0:
+            slip.append("earnings", {"component": "Prime d'assiduité", "amount": 50})
+        else:
+            slip.append("deductions", {"component": "Avance sur salaire", "amount": 150})
+        slip.insert(ignore_permissions=True)
+        slip.submit()
+        track.append([slip.doctype, slip.name])
+        if k == 0:
+            slip.mark_paid(payment_reference="VIR-PAIE-001")
 
 
 def demo_logins():
@@ -216,8 +265,13 @@ def _build_test_data(track):
         if login:  # known password, so the mobile app can be tried at once
             enable_access(prof.name, password=DEMO_PASSWORD, login=login)
             track.append(["User", login])
-    t1 = _insert({"doctype": "Teacher Profile", "full_name": "Leila Mansour [TEST]", "employment_status": "Active", "start_date": add_months(today(), -12), "email": "leila.test@example.com"}, track)
-    t2 = _insert({"doctype": "Teacher Profile", "full_name": "Youssef Gharbi [TEST]", "employment_status": "Active", "start_date": add_months(today(), -6), "email": "youssef.test@example.com"}, track)
+    t1 = _insert({"doctype": "Teacher Profile", "full_name": "Leila Mansour [TEST]", "employee_id": "EMP-001", "employment_status": "Active",
+                  "start_date": add_months(today(), -12), "email": "leila.test@example.com", "shift_start": "08:00:00", "shift_end": "16:30:00",
+                  "base_salary": 1250, "payment_mode": "Bank Transfer", "bank_name": "BIAT", "bank_account": "08 006 0000000000000 00",
+                  "social_security_no": "1234567-89"}, track)
+    t2 = _insert({"doctype": "Teacher Profile", "full_name": "Youssef Gharbi [TEST]", "employee_id": "EMP-002", "employment_status": "Active",
+                  "start_date": add_months(today(), -6), "email": "youssef.test@example.com", "shift_start": "08:30:00", "shift_end": "17:00:00",
+                  "base_salary": 1100, "payment_mode": "Cash", "social_security_no": "7654321-00"}, track)
     c1 = _insert({"doctype": "Nursery Class", "class_name": "Butterflies [TEST]", "age_group": "Toddlers", "capacity": 12, "status": "Active",
                   "teachers": [{"teacher": t1.name, "is_primary": 1}]}, track)
     c2 = _insert({"doctype": "Nursery Class", "class_name": "Sunflowers [TEST]", "age_group": "Preschool", "capacity": 15, "status": "Active",
@@ -227,8 +281,8 @@ def _build_test_data(track):
         ("Adam", "Ben Ali", add_months(today(), -30), "Male", 0, c1.name, t1.name),
         ("Lina", "Ben Ali", add_months(today(), -50), "Female", 0, c2.name, t2.name),
         ("Omar", "Trabelsi", add_months(today(), -26), "Male", 1, c1.name, t1.name),
-        ("Yasmine", "Sami", add_months(today(), -44), "Female", 2, c2.name, t2.name),
-        ("Rayan", "Sami", add_days(add_years(today(), -4), 5), "Male", 2, c2.name, t2.name),
+        ("Yasmine", "Haddad", add_months(today(), -44), "Female", 2, c2.name, t2.name),
+        ("Rayan", "Haddad", add_days(add_years(today(), -4), 5), "Male", 2, c2.name, t2.name),
     ]
     children = []
     for first, last, dob, gender, p_idx, cls, teacher in kids:
@@ -278,6 +332,8 @@ def _build_test_data(track):
     for child in children:
         plan = "Allergy-Free Week" if child.first_name == "Omar" else "Standard Week"
         _insert({"doctype": "Child Meal Plan", "child": child.name, "meal_plan": plan, "start_date": add_months(today(), -1), "is_active": 1}, track)
+
+    _build_hr_demo(track, [t1, t2])
 
     # health incidents
     now = frappe.utils.now_datetime()
@@ -353,6 +409,22 @@ def clear_test_data():
 def _clear_tracked():
     rows = _registry()
     removed = 0
+    # salary slips and attendance made for demo teachers by people trying the app
+    # are not in the registry: remove them first (a submitted slip locks attendance)
+    teachers = [n for dt, n in rows if dt == "Teacher Profile" and frappe.db.exists("Teacher Profile", n)]
+    if teachers and frappe.db.exists("DocType", "Teacher Salary Slip"):
+        tracked = {n for dt, n in rows}
+        for slip in frappe.get_all("Teacher Salary Slip", filters={"teacher": ("in", teachers)}, fields=["name", "docstatus"]):
+            doc = frappe.get_doc("Teacher Salary Slip", slip.name)
+            if doc.docstatus == 1:
+                doc.flags.ignore_permissions = True
+                doc.cancel()
+            frappe.delete_doc("Teacher Salary Slip", slip.name, ignore_permissions=True, force=True)
+            removed += slip.name not in tracked
+        for att in frappe.get_all("Teacher Attendance", filters={"teacher": ("in", teachers)}, pluck="name"):
+            if att not in tracked:
+                frappe.delete_doc("Teacher Attendance", att, ignore_permissions=True, force=True)
+                removed += 1
     for doctype, name in reversed(rows):
         if not frappe.db.exists("DocType", doctype) or not frappe.db.exists(doctype, name):
             continue
@@ -390,7 +462,7 @@ def get_status():
     counts = {}
     for dt in ("Parent Profile", "Child", "Teacher Profile", "Nursery Class", "Child Subscription", "Child Attendance", "Medical Record", "Health Incident",
                "Child Document", "Child Meal Plan", "Child Service Assignment", "Child Transportation", "Nursery Invoice", "Nursery Payment",
-               "Subscription Plan", "Nursery Service", "Meal Plan", "Transportation Route", "Age Group", "Attendance Status", "Document Type Config"):
+               "Teacher Attendance", "Teacher Salary Slip", "Subscription Plan", "Nursery Service", "Meal Plan", "Transportation Route", "Age Group", "Attendance Status", "Document Type Config"):
         counts[dt] = frappe.db.count(dt)
     test = {}
     for dt, _name in _registry():

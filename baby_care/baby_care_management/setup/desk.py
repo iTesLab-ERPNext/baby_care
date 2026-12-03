@@ -123,6 +123,8 @@ SHORTCUTS = [
     ("Medical Records", "Medical Record", "DocType"),
     ("Invoices", "Nursery Invoice", "DocType"),
     ("Payments", "Nursery Payment", "DocType"),
+    ("Teacher Attendance", "Teacher Attendance", "DocType"),
+    ("Salary Slips", "Teacher Salary Slip", "DocType"),
     ("Data Management", "baby-care-data", "Page"),
     ("Parent API", "parent-api", "Page"),
 ]
@@ -171,6 +173,12 @@ SECTIONS = [
         ("Teachers", "Teacher Profile", D),
         ("Child Attendance", "Child Attendance", D),
         ("Daily Attendance Report", "Attendance Summary", R),
+    ]),
+    ("Human Resources", [
+        ("Teacher Attendance", "Teacher Attendance", D),
+        ("Salary Slips", "Teacher Salary Slip", D),
+        ("Teacher Attendance Summary", "Teacher Attendance Summary", R),
+        ("Payroll Register", "Payroll Register", R),
     ]),
     ("Reports", [
         ("Children Report", "Enrolled Children Summary", R),

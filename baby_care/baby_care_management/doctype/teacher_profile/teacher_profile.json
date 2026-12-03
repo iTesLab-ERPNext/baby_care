@@ -19,7 +19,18 @@
   "photo",
   "assignment_section",
   "user_account",
-  "notes"
+  "notes",
+  "schedule_section",
+  "shift_start",
+  "col_sched",
+  "shift_end",
+  "payroll_section",
+  "base_salary",
+  "payment_mode",
+  "col_pay",
+  "bank_name",
+  "bank_account",
+  "social_security_no"
  ],
  "fields": [
   {
@@ -96,9 +107,74 @@
    "fieldname": "notes",
    "fieldtype": "Small Text",
    "label": "Notes"
+  },
+  {
+   "fieldname": "schedule_section",
+   "fieldtype": "Section Break",
+   "label": "Work Schedule",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "shift_start",
+   "fieldtype": "Time",
+   "label": "Start Time",
+   "description": "Empty = default of Nursery Settings."
+  },
+  {
+   "fieldname": "col_sched",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shift_end",
+   "fieldtype": "Time",
+   "label": "End Time"
+  },
+  {
+   "fieldname": "payroll_section",
+   "fieldtype": "Section Break",
+   "label": "Payroll",
+   "permlevel": 1,
+   "collapsible": 1
+  },
+  {
+   "fieldname": "base_salary",
+   "fieldtype": "Currency",
+   "label": "Monthly Base Salary",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "payment_mode",
+   "fieldtype": "Select",
+   "label": "Payment Mode",
+   "options": "Bank Transfer\nCash\nCheque",
+   "default": "Bank Transfer",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "col_pay",
+   "fieldtype": "Column Break",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "bank_name",
+   "fieldtype": "Data",
+   "label": "Bank",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "bank_account",
+   "fieldtype": "Data",
+   "label": "Bank Account (RIB)",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "social_security_no",
+   "fieldtype": "Data",
+   "label": "Social Security No. (CNSS)",
+   "permlevel": 1
   }
  ],
- "modified": "2026-10-16 19:30:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Baby Care Management",
  "name": "Teacher Profile",
@@ -143,6 +219,33 @@
   {
    "role": "Nursery Receptionist",
    "read": 1
+  },
+  {
+   "role": "Nursery Accountant",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1,
+   "print": 1,
+   "export": 0,
+   "email": 0
+  },
+  {
+   "role": "System Manager",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "Nursery Administrator",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "Nursery Accountant",
+   "permlevel": 1,
+   "read": 1,
+   "write": 1
   }
  ],
  "sort_field": "full_name",

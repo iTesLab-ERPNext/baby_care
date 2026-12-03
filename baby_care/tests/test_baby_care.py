@@ -57,7 +57,7 @@ class TestWorkspace(BabyCareTestBase):
         ws = frappe.get_doc("Workspace", "Baby Care Management")
         cards = [l.label for l in ws.links if l.type == "Card Break"]
         for title in ("Dashboard", "Parents & Children", "Subscriptions & Billing", "Health & Documents", "Services & Activities",
-                      "Staff & Attendance", "Reports", "Configuration", "Data Management"):
+                      "Staff & Attendance", "Human Resources", "Reports", "Configuration", "Data Management"):
             self.assertIn(title, cards)
         for link in ws.links:
             if link.type == "Card Break":
@@ -520,8 +520,17 @@ class TestClearAfterPayment(FrappeTestCase):
         pay = frappe.get_doc({"doctype": "Nursery Payment", "parent_profile": doc.parent_profile, "amount": doc.outstanding_amount,
                               "allocations": [{"invoice": inv, "allocated_amount": doc.outstanding_amount}]}).insert(ignore_permissions=True)
         pay.submit()
+        # a payslip made by hand for a demo teacher must not block clearing
+        from baby_care.baby_care_management.utils import hr
+
+        teacher = next(n for dt, n in seed._registry() if dt == "Teacher Profile")
+        extra = hr.generate_slips(add_months(today(), -8))["created"]
+        for n in extra:
+            frappe.get_doc("Teacher Salary Slip", n).submit()
         seed.clear_test_data()
         self.assertFalse(frappe.db.exists("Nursery Invoice", inv))
+        self.assertFalse(frappe.get_all("Teacher Salary Slip", {"teacher": teacher}))
+        self.assertFalse(frappe.db.exists("Teacher Profile", teacher))
         self.assertFalse(frappe.db.exists("Nursery Payment", pay.name))
         self.assertEqual(frappe.db.count("Parent Profile", {"last_name": ("like", "%[TEST]")}), 0)
         self.assertEqual(frappe.db.count("Nursery Payment", {"parent_profile": doc.parent_profile}), 0)
@@ -676,3 +685,150 @@ class TestNoERPNext(FrappeTestCase):
         self.assertEqual(hooks.required_apps, ["frappe"])
         for dt in hooks.doc_events:
             self.assertEqual(frappe.db.get_value("DocType", dt, "module"), "Baby Care Management", dt)
+
+
+class TestTeacherHR(BabyCareTestBase):
+    """Teacher attendance and salary slips."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        frappe.set_user("Administrator")
+        cls.leila = frappe.db.get_value("Teacher Profile", {"full_name": ("like", "Leila%[TEST]")}, "name")
+        cls.youssef = frappe.db.get_value("Teacher Profile", {"full_name": ("like", "Youssef%[TEST]")}, "name")
+        cls.teacher_user = _user("ut-leila@bc.test", ["Nursery Teacher"])
+        frappe.db.set_value("Teacher Profile", cls.leila, "user_account", cls.teacher_user)
+
+    def setUp(self):
+        frappe.set_user("Administrator")
+
+    def _att(self, teacher, day, status="Present", cin=None, cout=None, leave=None):
+        name = frappe.db.get_value("Teacher Attendance", {"teacher": teacher, "attendance_date": day}, "name")
+        if name:
+            frappe.delete_doc("Teacher Attendance", name, force=True)
+        return frappe.get_doc({"doctype": "Teacher Attendance", "teacher": teacher, "attendance_date": day, "status": status,
+                               "check_in": cin, "check_out": cout, "leave_type": leave}).insert()
+
+    def test_late_and_hours_computed(self):
+        day = add_days(today(), -60)
+        a = self._att(self.leila, day, cin="08:05:00", cout="16:35:00")  # start 08:00, grace 10
+        self.assertEqual(a.status, "Present")
+        self.assertEqual(a.late_minutes, 5)
+        self.assertAlmostEqual(a.working_hours, 8.5)
+        a.check_in = "08:40:00"
+        a.save()
+        self.assertEqual(a.status, "Late")
+        self.assertEqual(a.late_minutes, 40)
+        absent = self._att(self.youssef, day, status="Absent", cin="09:00:00")
+        self.assertFalse(absent.check_in)
+        with self.assertRaises(frappe.ValidationError):  # one per teacher and day
+            frappe.get_doc({"doctype": "Teacher Attendance", "teacher": self.leila, "attendance_date": day, "status": "Present"}).insert()
+        with self.assertRaises(frappe.ValidationError):  # future
+            frappe.get_doc({"doctype": "Teacher Attendance", "teacher": self.leila, "attendance_date": add_days(today(), 2)}).insert()
+        with self.assertRaises(frappe.ValidationError):  # check-out before check-in
+            frappe.get_doc({"doctype": "Teacher Attendance", "teacher": self.leila, "attendance_date": add_days(today(), -61),
+                            "check_in": "10:00:00", "check_out": "09:00:00"}).insert()
+
+    def test_bulk_day_sheet(self):
+        from baby_care.baby_care_management.utils import hr
+
+        day = add_days(today(), -62)
+        rows = hr.day_sheet(day)
+        teachers = {r["teacher"] for r in rows}
+        self.assertTrue({self.leila, self.youssef} <= teachers)
+        rows = [dict(r, status="Present") for r in rows if r["teacher"] in (self.leila, self.youssef)]
+        rows[0]["status"] = "On Leave"
+        self.assertEqual(hr.mark_attendance(day, rows)["saved"], 2)
+        self.assertEqual(hr.mark_attendance(day, rows)["saved"], 2)  # saving again updates, no duplicate
+        self.assertEqual(frappe.db.count("Teacher Attendance", {"attendance_date": day, "teacher": ("in", [self.leila, self.youssef])}), 2)
+        self.assertEqual(frappe.db.get_value("Teacher Attendance", {"attendance_date": day, "teacher": rows[0]["teacher"]}, "leave_type"), "Paid Leave")
+
+    def test_salary_slip_calculation(self):
+        from baby_care.baby_care_management.utils import hr
+
+        month = add_months(today(), -3)
+        start, end, label = hr.period_of(month)
+        for d, st, leave in ((start, "Absent", None), (add_days(start, 1), "Half Day", None), (add_days(start, 2), "On Leave", "Unpaid Leave"),
+                             (add_days(start, 3), "On Leave", "Sick Leave"), (add_days(start, 4), "Present", None)):
+            self._att(self.youssef, d, st, cin="08:30:00" if st in ("Present", "Half Day") else None, leave=leave)
+        slip = frappe.get_doc({"doctype": "Teacher Salary Slip", "teacher": self.youssef, "start_date": start, "end_date": end,
+                               "working_days": 20, "base_salary": 1000, "social_security_rate": 10,
+                               "earnings": [{"component": "Transport", "amount": 100}],
+                               "deductions": [{"component": "Advance", "amount": 50}]}).insert()
+        self.assertEqual(slip.payroll_month, label)
+        self.assertEqual(slip.unpaid_days, 2.5)          # absent 1 + half 0.5 + unpaid leave 1
+        self.assertEqual(slip.paid_leave_days, 1)
+        self.assertEqual(slip.days_present, 1.5)
+        self.assertAlmostEqual(slip.gross_pay, 1100)
+        self.assertAlmostEqual(slip.absence_deduction, 125)      # 1000 / 20 × 2.5
+        self.assertAlmostEqual(slip.social_security, 97.5)       # (1100 − 125) × 10 %
+        self.assertAlmostEqual(slip.net_pay, 1100 - 125 - 97.5 - 50)
+        with self.assertRaises(frappe.ValidationError):  # one slip per teacher and month
+            frappe.get_doc({"doctype": "Teacher Salary Slip", "teacher": self.youssef, "start_date": start, "end_date": end,
+                            "working_days": 20, "base_salary": 1000}).insert()
+        slip.submit()
+        self.assertEqual(slip.status, "Submitted")
+        with self.assertRaises(frappe.ValidationError):  # attendance locked by the submitted slip
+            self._att(self.youssef, add_days(start, 5))
+        slip.mark_paid(payment_reference="T-1")
+        self.assertEqual(frappe.db.get_value("Teacher Salary Slip", slip.name, "status"), "Paid")
+        with self.assertRaises(frappe.ValidationError):
+            slip.reload(); slip.mark_paid()
+        slip.reload(); slip.cancel()
+        self.assertEqual(frappe.db.get_value("Teacher Salary Slip", slip.name, "status"), "Cancelled")
+        self._att(self.youssef, add_days(start, 5))  # unlocked again
+
+    def test_generate_slips_for_month(self):
+        from baby_care.baby_care_management.utils import hr
+
+        month = add_months(today(), -5)
+        r = hr.generate_slips(month)
+        made = [frappe.get_doc("Teacher Salary Slip", n) for n in r["created"]]
+        self.assertTrue({self.leila, self.youssef} <= {s.teacher for s in made})
+        leila = next(s for s in made if s.teacher == self.leila)
+        self.assertEqual(leila.base_salary, frappe.db.get_value("Teacher Profile", self.leila, "base_salary"))
+        self.assertEqual(leila.docstatus, 0)
+        again = hr.generate_slips(month)
+        self.assertFalse(set(again["created"]) & {s.name for s in made})  # not twice
+
+    def test_demo_payslips(self):
+        slips = frappe.get_all("Teacher Salary Slip", {"teacher": ("in", [self.leila, self.youssef]), "docstatus": 1},
+                               ["status", "net_pay", "gross_pay"])
+        self.assertIn("Paid", {s.status for s in slips})
+        self.assertTrue(all(0 < s.net_pay < s.gross_pay for s in slips))
+
+    def test_teacher_sees_only_own_records(self):
+        frappe.set_user(self.teacher_user)
+        atts = frappe.get_list("Teacher Attendance", pluck="teacher", limit_page_length=0)
+        self.assertTrue(atts)
+        self.assertEqual(set(atts), {self.leila})
+        slips = frappe.get_list("Teacher Salary Slip", pluck="teacher", limit_page_length=0)
+        self.assertEqual(set(slips), {self.leila})
+        other = frappe.get_all("Teacher Salary Slip", {"teacher": self.youssef}, pluck="name", limit=1)
+        if other:
+            self.assertFalse(frappe.has_permission("Teacher Salary Slip", "read", other[0]))
+        self.assertFalse(frappe.has_permission("Teacher Salary Slip", "create"))
+        self.assertFalse(frappe.has_permission("Teacher Attendance", "create"))
+        # the salary on the teacher profiles is not readable by teachers
+        doc = frappe.get_doc("Teacher Profile", self.youssef)
+        self.assertNotIn("base_salary", [df.fieldname for df in doc.meta.fields if doc.has_permlevel_access_to(df.fieldname)])
+        frappe.set_user(_user("ut-hr-recep@bc.test", ["Nursery Receptionist"]))
+        self.assertTrue(frappe.has_permission("Teacher Attendance", "create"))
+        self.assertFalse(frappe.has_permission("Teacher Salary Slip", "read"))
+        frappe.set_user(_user("ut-hr-acc@bc.test", ["Nursery Accountant"]))
+        self.assertTrue(frappe.has_permission("Teacher Salary Slip", "submit"))
+        self.assertTrue(frappe.get_doc("Teacher Profile", self.youssef).has_permlevel_access_to("base_salary"))
+
+    def test_hr_reports(self):
+        from baby_care.baby_care_management.report.payroll_register.payroll_register import execute as payroll
+        from baby_care.baby_care_management.report.teacher_attendance_summary.teacher_attendance_summary import execute as summary
+        from frappe.utils import get_first_day, get_last_day
+
+        start = get_first_day(add_months(today(), -1))
+        cols, rows, _m, _c, _s = summary({"from_date": start, "to_date": get_last_day(start)})
+        leila = next(r for r in rows if r["teacher"] == self.leila)
+        self.assertGreater(leila["days_worked"], 10)
+        cols, rows, _m, _c, s = payroll({"payroll_month": start.strftime("%Y-%m")})
+        self.assertGreaterEqual(len(rows), 2)
+        total = next(x for x in s if x["label"] == "Total Net Pay")["value"]
+        self.assertAlmostEqual(total, sum(r.net_pay for r in rows), places=2)

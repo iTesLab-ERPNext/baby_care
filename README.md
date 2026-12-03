@@ -6,7 +6,7 @@ DocTypes (*Parent Profile*, *Nursery Invoice*, *Nursery Payment*). Only Frappe's
 login are shared with the rest of the site. Every rule that varies between facilities is
 configuration, not code.
 
-Version 2.0.0 is tested end-to-end on a Frappe v15 site **without ERPNext**: fresh install, 49
+Version 2.1.0 is tested end-to-end on a Frappe v15 site **without ERPNext**: fresh install, 57
 automated tests, the Parent API (38 HTTP checks), the parent mobile app (23 browser checks) and a
 desk walk-through (30 checks); and as an upgrade of a 1.6 site that has ERPNext installed.
 
@@ -52,7 +52,7 @@ ERPNext may be installed on the same site; Baby Care simply does not use it.
 2. Optional: **Install Test Data** loads tagged demo records for every part of the app: 4 parents
    (3 with mobile app logins), 5 children, 2 teachers and classes, 2 weeks of attendance, medical
    records, health notes, documents, meal plans, services, transport, subscriptions, invoices
-   (paid, partly paid, unpaid, overdue) and payments. The page shows the demo logins:
+   (paid, partly paid, unpaid, overdue), payments, teacher attendance and last month's payslips. The page shows the demo logins:
 
    | Login | Password | Children |
    |---|---|---|
@@ -250,6 +250,46 @@ How it is enforced, all on the server:
   record and submit payments.
 
 ---
+
+## Human Resources (teachers)
+
+A simple HR module for the teaching staff: **Baby Care Management → Human Resources**.
+
+**Teacher Attendance** — one record per teacher and day: *Present*, *Late*, *Half Day*, *Absent*
+or *On Leave* (paid, sick or unpaid leave), with check-in / check-out.
+
+* **Mark Attendance for a Day** (list view): every active teacher in one table, pre-filled with
+  their usual hours; *Everyone Present*, adjust, save. Saving again updates the day.
+* Minutes late and hours worked are computed; a check-in later than the teacher's start time (or
+  the default of the settings) plus the grace period turns *Present* into *Late*.
+* A day can't be recorded twice, nor in the future, nor in a month whose salary slip is submitted.
+
+**Teacher Salary Slip** (fiche de paie) — one per teacher and month, submittable:
+
+| | |
+|---|---|
+| Base salary | from the teacher's **Payroll** section |
+| Allowances / bonuses | free lines (transport, assiduité…) |
+| Absence deduction | base ÷ working days × unpaid days |
+| Social security | (gross − absence deduction) × rate % (e.g. CNSS 9.18) |
+| Other deductions | free lines (advance, loan…) |
+| **Net pay** | gross − all deductions |
+
+* Unpaid days come from the month's attendance: Absent 1, Unpaid Leave 1, Half Day 0.5 (and Late 1
+  when *Late Arrivals Are Paid* is off). Paid and sick leave are paid; days without a record are not
+  deducted. **Get Attendance** re-reads them on a draft; the number can be adjusted by hand.
+* **Generate for a Month** (list view) makes draft slips for every active teacher with a salary.
+* Submit, then **Mark as Paid** (date, mode, reference). Printing uses the *Teacher Payslip* format.
+* Reports: **Teacher Attendance Summary** (days worked, late, absent, hours per teacher) and
+  **Payroll Register** (all slips of a month, totals paid / to pay).
+
+**Settings** (Nursery Settings → Human Resources): default start / end time, grace minutes, working
+days per month (26), employee social security % (0), whether late arrivals are paid.
+
+**Who sees what:** administrators and accountants manage salary slips and see the salary fields of
+teachers (a separate permission level); receptionists record attendance; a teacher whose Teacher
+Profile is linked to their user sees **only their own** attendance and payslips, and never the
+salaries of colleagues.
 
 ## Billing
 

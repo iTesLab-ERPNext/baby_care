@@ -38,7 +38,15 @@
   "parent_app_section",
   "auto_create_parent_login",
   "enable_push_notifications",
-  "parent_app_name"
+  "parent_app_name",
+  "hr_section",
+  "hr_shift_start",
+  "hr_shift_end",
+  "hr_grace_minutes",
+  "hr_col",
+  "hr_working_days",
+  "hr_social_security_rate",
+  "hr_late_counts_as_present"
  ],
  "fields": [
   {
@@ -243,10 +251,59 @@
    "fieldtype": "Data",
    "label": "App Display Name",
    "description": "Shown on the app's login screen. Defaults to the facility name."
+  },
+  {
+   "fieldname": "hr_section",
+   "fieldtype": "Section Break",
+   "label": "Human Resources"
+  },
+  {
+   "fieldname": "hr_shift_start",
+   "fieldtype": "Time",
+   "label": "Default Start Time",
+   "default": "08:00:00",
+   "description": "Used to count late arrivals when a teacher has no own start time."
+  },
+  {
+   "fieldname": "hr_shift_end",
+   "fieldtype": "Time",
+   "label": "Default End Time",
+   "default": "17:00:00"
+  },
+  {
+   "fieldname": "hr_grace_minutes",
+   "fieldtype": "Int",
+   "label": "Grace Period (minutes)",
+   "default": "10",
+   "description": "Arrivals later than this are marked Late."
+  },
+  {
+   "fieldname": "hr_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "hr_working_days",
+   "fieldtype": "Float",
+   "label": "Working Days per Month",
+   "default": "26",
+   "description": "The base salary pays this many days; each unpaid day deducts base ÷ this number."
+  },
+  {
+   "fieldname": "hr_social_security_rate",
+   "fieldtype": "Percent",
+   "label": "Employee Social Security (%)",
+   "default": "0",
+   "description": "Employee share deducted on salary slips, e.g. CNSS 9.18. 0 = none."
+  },
+  {
+   "fieldname": "hr_late_counts_as_present",
+   "fieldtype": "Check",
+   "label": "Late Arrivals Are Paid",
+   "default": "1"
   }
  ],
  "issingle": 1,
- "modified": "2026-11-26 00:00:00.000000",
+ "modified": "2026-12-03 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Baby Care Management",
  "name": "Nursery Settings",

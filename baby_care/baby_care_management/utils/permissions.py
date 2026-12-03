@@ -198,3 +198,34 @@ def has_child_document_permission(doc, ptype=None, user=None, **kwargs):
         user = _user(user)
         return is_admin(user) or not _teacher_only(user)
     return _child_linked_permission(doc, user)
+
+
+# ── HR: teachers see only their own attendance and salary slips ──────────────
+HR_ROLES = ADMIN_ROLES | {"Nursery Accountant", "Nursery Receptionist"}
+
+
+def _own_teacher_only(user):
+    """True for a teacher with no HR role: limited to their own records."""
+    user = _user(user)
+    return user != "Administrator" and not (_roles(user) & HR_ROLES)
+
+
+def get_teacher_hr_conditions(user=None, doctype=None):
+    if not _own_teacher_only(user):
+        return ""
+    teacher = get_teacher_profile(user)
+    return _in_clause(doctype, "teacher", [teacher] if teacher else [])
+
+
+def get_teacher_attendance_conditions(user=None):
+    return get_teacher_hr_conditions(user, "Teacher Attendance")
+
+
+def get_teacher_salary_slip_conditions(user=None):
+    return get_teacher_hr_conditions(user, "Teacher Salary Slip")
+
+
+def has_teacher_hr_permission(doc, ptype=None, user=None, **kwargs):
+    if not _own_teacher_only(user):
+        return True
+    return bool(doc.teacher) and doc.teacher == get_teacher_profile(user)

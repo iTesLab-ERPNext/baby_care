@@ -59,7 +59,7 @@ def run_setup():
     Never call frappe.db.rollback() here: during install-app the DocType sync
     of this very app is still uncommitted and a full rollback would erase it.
     """
-    steps = (ensure_roles, remove_legacy_custom_fields, ensure_master_data, desk.sync_desk)
+    steps = (ensure_roles, remove_legacy_custom_fields, ensure_master_data, ensure_hr_settings, desk.sync_desk)
     for step in steps:
         sp = f"baby_care_{step.__name__}"
         frappe.db.savepoint(sp)
@@ -89,6 +89,12 @@ def ensure_roles():
     for role in ROLES + PORTAL_ROLES:
         if not frappe.db.exists("Role", role):
             frappe.get_doc({"doctype": "Role", "role_name": role, "desk_access": 0 if role in PORTAL_ROLES else 1}).insert(ignore_permissions=True)
+
+
+def ensure_hr_settings():
+    from baby_care.baby_care_management.utils.hr import ensure_hr_settings as _ensure
+
+    _ensure()
 
 
 def remove_legacy_custom_fields():
