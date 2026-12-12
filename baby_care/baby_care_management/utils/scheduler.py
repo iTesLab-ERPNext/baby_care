@@ -32,8 +32,15 @@ def _safe(fn, *args):
 def daily_tasks():
     s = _settings()
     for job in (update_subscription_lifecycle, remind_expiring_subscriptions, update_document_status,
-                remind_expiring_documents, remind_missing_documents, remind_overdue_invoices, remind_birthdays):
+                remind_expiring_documents, remind_missing_documents, remind_overdue_invoices, remind_birthdays,
+                refresh_overdue_purchases):
         _safe(job, s)
+
+
+def refresh_overdue_purchases(s=None):
+    from baby_care.baby_care_management.utils.purchase import refresh_overdue
+
+    refresh_overdue()
 
 
 # ── subscriptions ────────────────────────────────────────────────────────────

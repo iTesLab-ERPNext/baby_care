@@ -6,9 +6,9 @@ DocTypes (*Parent Profile*, *Nursery Invoice*, *Nursery Payment*). Only Frappe's
 login are shared with the rest of the site. Every rule that varies between facilities is
 configuration, not code.
 
-Version 2.1.0 is tested end-to-end on a Frappe v15 site **without ERPNext**: fresh install, 57
-automated tests, the Parent API (38 HTTP checks), the parent mobile app (23 browser checks) and a
-desk walk-through (30 checks); and as an upgrade of a 1.6 site that has ERPNext installed.
+Version 2.3.0 is tested end-to-end on a Frappe v15 site **without ERPNext**: fresh install, 67
+automated tests, the Parent API (38 HTTP checks), the parent mobile app (23 browser checks) and
+desk walk-throughs (30 + 25 HR + 23 purchase checks); and as an upgrade of a site that has ERPNext installed.
 
 ---
 
@@ -52,7 +52,7 @@ ERPNext may be installed on the same site; Baby Care simply does not use it.
 2. Optional: **Install Test Data** loads tagged demo records for every part of the app: 4 parents
    (3 with mobile app logins), 5 children, 2 teachers and classes, 2 weeks of attendance, medical
    records, health notes, documents, meal plans, services, transport, subscriptions, invoices
-   (paid, partly paid, unpaid, overdue), payments, teacher attendance and last month's payslips. The page shows the demo logins:
+   (paid, partly paid, unpaid, overdue), payments, teacher attendance and last month's payslips, 4 suppliers, 10 products and 11 purchases (paid, partly paid, unpaid, overdue, draft). The page shows the demo logins:
 
    | Login | Password | Children |
    |---|---|---|
@@ -291,6 +291,50 @@ teachers (a separate permission level); receptionists record attendance; a teach
 Profile is linked to their user sees **only their own** attendance and payslips, and never the
 salaries of colleagues.
 
+## Child QR code and ID card
+
+Every child (student) has a **QR code** holding a plain-text card that any phone camera reads:
+facility, child ID, name, date of birth, gender, class, age group, status, parents with phone
+numbers, emergency contacts, whether the child has known allergies / a chronic condition, and the
+link to the child's record (opens only for signed-in staff with access). Medical details are not
+written in the code, since anyone who sees a QR code can read it.
+
+* Child form → **QR Code** section: the code, its content, **Download QR Code** (PNG) and **Print ID Card**.
+* Print format **Child ID Card** (credit-card size, photo, class, parent and emergency phone, QR).
+  Child list → **Print ID Cards** prints the selected children, or every child of the current
+  filters (e.g. one class), in one PDF.
+* Parent app: the child's profile shows the QR code (`child` API returns `qr_code`, a PNG data URI).
+* Generated on the fly with *pyqrcode* (shipped with Frappe): always up to date, nothing stored.
+
+## Purchases (suppliers and expenses)
+
+Added in 2.2. Workspace **Purchases** (`/app/nursery-purchases`, under Baby Care Management in the
+sidebar) and the **Purchases Dashboard**. Independent of ERPNext's buying module (different DocTypes).
+
+* **Nursery Supplier**: name, category, contact, phone, e-mail, address, tax ID, payment terms in
+  days, bank / RIB, active flag. The form shows the supplier's purchases this year and what is still
+  owed, with **New Purchase** and links to its purchases and analysis.
+* **Nursery Product**: the products bought regularly (milk, nappies, toys…), with category, unit,
+  usual supplier, and the last purchase price and date (updated by each submitted purchase). Choosing
+  a product on a purchase line fills its description, category, unit and last price.
+* **Nursery Purchase** (submittable): supplier, date, supplier invoice no. (a supplier invoice can only
+  be recorded once), lines of products **or free-text miscellaneous expenses** (repairs, gas,
+  services…), discount, VAT %, scan of the invoice.
+  * Total = Σ qty × rate; Grand Total = (Total − discount) + VAT % of it.
+  * Due date = purchase date + the supplier's payment terms (or set by hand).
+  * **Paid at Purchase** records a full payment on submit (cash purchases). Otherwise **Record
+    Payment** on the submitted purchase adds part or all of a payment (never more than what is owed).
+  * Status: Draft → Unpaid → Partly Paid → Paid, Overdue after the due date (daily job), Cancelled.
+* **Reports**: *Nursery Purchase Register* (one line per purchase, filters date / supplier / category /
+  status, totals paid / to pay / overdue, chart by category) and *Nursery Purchase Analysis* (totals
+  grouped by **supplier, category, month or product** for a period, share of total, average per
+  purchase, chart). Discount and VAT are spread over the lines, so every grouping adds up to the
+  purchases' grand totals.
+* **Dashboard / workspace**: purchases this month and this year, owed to suppliers, overdue
+  purchases, active suppliers; monthly purchases, purchases by supplier and by category.
+* **Who sees what:** administrators and accountants manage everything and submit; receptionists can
+  enter draft purchases, suppliers and products; teachers and parents see nothing of it.
+
 ## Billing
 
 * Each Child Subscription is a submittable document: Draft → Active / Pending → Suspended / Expired / Cancelled.
@@ -314,7 +358,7 @@ salaries of colleagues.
 ## Daily jobs and notifications
 
 Pending subscriptions are activated and ended ones expire or auto-renew, then due invoices are
-generated. Notification Logs (de-duplicated) cover: subscriptions expiring soon, expired
+generated, and unpaid purchases past their due date become Overdue. Notification Logs (de-duplicated) cover: subscriptions expiring soon, expired
 subscriptions, documents expiring or missing, overdue nursery invoices, upcoming birthdays, and
 serious or emergency health incidents (sent immediately).
 
@@ -336,7 +380,9 @@ bench --site <site> set-config allow_tests true
 bench --site <site> run-tests --module baby_care.tests.test_baby_care
 ```
 
-49 integration tests cover workspace integrity and desk rendering, number cards, invoice amounts and
+64 integration tests cover the HR and purchase modules (totals, VAT and discount, due date, payments
+and statuses, overdue job, last product price, duplicate supplier invoice, reports adding up per
+group, role access),  workspace integrity and desk rendering, number cards, invoice amounts and
 family discount, duplicate-period protection, partial / full / over-payments, oldest-first allocation
 and credit, tax and discount, overdue status, invoice cancel rules, overlap and parent checks,
 suspend/resume/renew, the business rules above, scheduler de-duplication and expiry, role access,

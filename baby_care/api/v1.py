@@ -17,6 +17,8 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 from frappe.utils import add_days, cint, flt, fmt_money, formatdate, getdate, today
 
+from baby_care.baby_care_management.utils.qr import child_qr_image
+
 from baby_care.api import spec
 
 
@@ -251,6 +253,8 @@ def child(child=None):
         "allergies": allergies,
         "vaccinations": vaccinations,
         "subscription": sub,
+        # QR code of the child (identity, class, parents, emergency contacts)
+        "qr_code": child_qr_image(doc),
     }
 
 

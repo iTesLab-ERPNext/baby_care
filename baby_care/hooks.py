@@ -108,3 +108,6 @@ website_redirects = [
 ]
 app_include_css = ["/assets/baby_care/css/baby_care_navbar.css"]
 app_include_js = ["/assets/baby_care/js/baby_care_navbar.js"]
+
+# QR code of a child in print formats: {{ child_qr_image(doc.name) }}
+jinja = {"methods": ["baby_care.baby_care_management.utils.qr.child_qr_image"]}

@@ -206,6 +206,57 @@ def _build_hr_demo(track, teachers):
             slip.mark_paid(payment_reference="VIR-PAIE-001")
 
 
+DEMO_SUPPLIERS = (
+    # name, category, terms (days), phone, products: (name, unit, price)
+    ("Épicerie Centrale [TEST]", "Food & Groceries", 15, "+21671100100",
+     [("Lait demi-écrémé", "Litre", 1.45), ("Compote de pommes", "Pack", 6.8), ("Pâtes alimentaires", "Kg", 2.1), ("Fruits de saison", "Kg", 4.5)]),
+    ("HygièneBébé Pro [TEST]", "Hygiene & Cleaning", 30, "+21671200200",
+     [("Couches taille 3", "Pack", 32.0), ("Lingettes bébé", "Pack", 4.2), ("Désinfectant surfaces", "Litre", 9.5)]),
+    ("Librairie Éveil [TEST]", "Educational Materials & Toys", 30, "+21671300300",
+     [("Pâte à modeler", "Box", 12.0), ("Feuilles de dessin A4", "Pack", 8.5), ("Puzzle bois 12 pièces", "Unit", 18.0)]),
+    ("Plomberie Express [TEST]", "Maintenance & Repairs", 0, "+21698400400", []),
+)
+
+
+def _build_purchase_demo(track):
+    """Suppliers, products and a dozen purchases over the last three months (mixed statuses)."""
+    sups, prods = [], {}
+    for name, cat, terms, phone, products in DEMO_SUPPLIERS:
+        s = _insert({"doctype": "Nursery Supplier", "supplier_name": name, "category": cat, "is_active": 1, "phone": phone,
+                     "city": "Tunis", "payment_terms_days": terms, "contact_person": "Service commercial"}, track)
+        sups.append(s)
+        for pname, unit, price in products:
+            prods[pname] = (_insert({"doctype": "Nursery Product", "product_name": pname + " [TEST]", "category": cat, "unit": unit,
+                                     "is_active": 1, "default_supplier": s.name}, track), price)
+
+    def buy(supplier, days_ago, lines, paid=None, tax=0, discount=0, invoice_no=None, submit=True):
+        doc = frappe.get_doc({"doctype": "Nursery Purchase", "supplier": supplier.name, "purchase_date": add_days(today(), -days_ago),
+                              "tax_rate": tax, "discount_amount": discount, "supplier_invoice_no": invoice_no,
+                              "paid_on_purchase": 1 if paid == "all" else 0, "payment_mode": "Cash",
+                              "items": [{"product": prods[l[0]][0].name, "qty": l[1], "rate": prods[l[0]][1]} if l[0] in prods
+                                        else {"description": l[0], "qty": l[1], "rate": l[2]} for l in lines]})
+        doc.insert(ignore_permissions=True)
+        track.append([doc.doctype, doc.name])
+        if submit:
+            doc.submit()
+            if isinstance(paid, (int, float)):
+                doc.record_payment(paid, add_days(doc.purchase_date, 3), "Bank Transfer", "VIR-ACH-" + doc.name[-3:])
+        return doc
+
+    food, hyg, books, plumb = sups
+    buy(food, 80, [("Lait demi-écrémé", 60), ("Pâtes alimentaires", 20), ("Fruits de saison", 25)], paid="all", invoice_no="EC-1101")
+    buy(hyg, 75, [("Couches taille 3", 12), ("Lingettes bébé", 30)], tax=19, paid="all", invoice_no="HB-0451")
+    buy(books, 70, [("Pâte à modeler", 6), ("Feuilles de dessin A4", 10), ("Puzzle bois 12 pièces", 4)], tax=7, invoice_no="LE-221")  # overdue
+    buy(food, 50, [("Lait demi-écrémé", 60), ("Compote de pommes", 10), ("Fruits de saison", 30)], paid="all", invoice_no="EC-1145")
+    buy(plumb, 45, [("Réparation fuite lavabo (main d'œuvre)", 1, 120), ("Pièces détachées", 1, 45)], paid="all")
+    buy(hyg, 18, [("Couches taille 3", 15), ("Désinfectant surfaces", 8)], tax=19, discount=20, paid=250.0, invoice_no="HB-0487")  # partly paid
+    buy(food, 20, [("Lait demi-écrémé", 70), ("Pâtes alimentaires", 25), ("Fruits de saison", 30)], paid="all", invoice_no="EC-1190")
+    buy(books, 12, [("Feuilles de dessin A4", 6), ("Pâte à modeler", 4)], tax=7, invoice_no="LE-240")  # unpaid, not due yet
+    buy(food, 5, [("Compote de pommes", 12), ("Fruits de saison", 20)], invoice_no="EC-1212")  # unpaid
+    buy(hyg, 3, [("Lingettes bébé", 40)], tax=19, paid="all", invoice_no="HB-0502")
+    buy(plumb, 1, [("Entretien chaudière", 1, 180)], submit=False)  # draft
+
+
 def demo_logins():
     """App logins of the installed demo parents (for the Data page and the README)."""
     out = []
@@ -334,6 +385,8 @@ def _build_test_data(track):
         _insert({"doctype": "Child Meal Plan", "child": child.name, "meal_plan": plan, "start_date": add_months(today(), -1), "is_active": 1}, track)
 
     _build_hr_demo(track, [t1, t2])
+    if frappe.db.exists("DocType", "Nursery Purchase"):
+        _build_purchase_demo(track)
 
     # health incidents
     now = frappe.utils.now_datetime()
@@ -425,6 +478,22 @@ def _clear_tracked():
             if att not in tracked:
                 frappe.delete_doc("Teacher Attendance", att, ignore_permissions=True, force=True)
                 removed += 1
+    # purchases recorded on demo suppliers by people trying the app
+    suppliers = [n for dt, n in rows if dt == "Nursery Supplier" and frappe.db.exists("Nursery Supplier", n)]
+    if suppliers:
+        tracked = {n for dt, n in rows}
+        for pur in frappe.get_all("Nursery Purchase", filters={"supplier": ("in", suppliers)}, fields=["name", "docstatus"]):
+            if pur.name in tracked:
+                continue
+            if pur.docstatus == 1:
+                doc = frappe.get_doc("Nursery Purchase", pur.name)
+                doc.flags.ignore_permissions = True
+                doc.cancel()
+            frappe.delete_doc("Nursery Purchase", pur.name, ignore_permissions=True, force=True)
+            removed += 1
+        for prod in frappe.get_all("Nursery Product", filters={"default_supplier": ("in", suppliers)}, pluck="name"):
+            if prod not in tracked:
+                frappe.db.set_value("Nursery Product", prod, "default_supplier", None)
     for doctype, name in reversed(rows):
         if not frappe.db.exists("DocType", doctype) or not frappe.db.exists(doctype, name):
             continue
@@ -462,7 +531,7 @@ def get_status():
     counts = {}
     for dt in ("Parent Profile", "Child", "Teacher Profile", "Nursery Class", "Child Subscription", "Child Attendance", "Medical Record", "Health Incident",
                "Child Document", "Child Meal Plan", "Child Service Assignment", "Child Transportation", "Nursery Invoice", "Nursery Payment",
-               "Teacher Attendance", "Teacher Salary Slip", "Subscription Plan", "Nursery Service", "Meal Plan", "Transportation Route", "Age Group", "Attendance Status", "Document Type Config"):
+               "Teacher Attendance", "Teacher Salary Slip", "Nursery Supplier", "Nursery Product", "Nursery Purchase", "Subscription Plan", "Nursery Service", "Meal Plan", "Transportation Route", "Age Group", "Attendance Status", "Document Type Config"):
         counts[dt] = frappe.db.count(dt)
     test = {}
     for dt, _name in _registry():

@@ -57,7 +57,7 @@ class TestWorkspace(BabyCareTestBase):
         ws = frappe.get_doc("Workspace", "Baby Care Management")
         cards = [l.label for l in ws.links if l.type == "Card Break"]
         for title in ("Dashboard", "Parents & Children", "Subscriptions & Billing", "Health & Documents", "Services & Activities",
-                      "Staff & Attendance", "Human Resources", "Reports", "Configuration", "Data Management"):
+                      "Staff & Attendance", "Purchases", "Human Resources", "Reports", "Configuration", "Data Management"):
             self.assertIn(title, cards)
         for link in ws.links:
             if link.type == "Card Break":
@@ -832,3 +832,156 @@ class TestTeacherHR(BabyCareTestBase):
         self.assertGreaterEqual(len(rows), 2)
         total = next(x for x in s if x["label"] == "Total Net Pay")["value"]
         self.assertAlmostEqual(total, sum(r.net_pay for r in rows), places=2)
+
+
+class TestPurchases(BabyCareTestBase):
+    """Suppliers, purchases of products and miscellaneous expenses, supplier payments."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        frappe.set_user("Administrator")
+        cls.food = frappe.db.get_value("Nursery Supplier", {"supplier_name": ("like", "Épicerie%[TEST]")}, "name")
+        cls.plumber = frappe.db.get_value("Nursery Supplier", {"supplier_name": ("like", "Plomberie%[TEST]")}, "name")
+        cls.milk = frappe.db.get_value("Nursery Product", {"product_name": ("like", "Lait%[TEST]")}, "name")
+        cls.accountant = _user("ut-pur-acc@bc.test", ["Nursery Accountant"])
+        cls.receptionist = _user("ut-pur-rec@bc.test", ["Nursery Receptionist"])
+        cls.teacher = _user("ut-pur-tea@bc.test", ["Nursery Teacher"])
+
+    def _purchase(self, supplier=None, lines=None, submit=True, **kw):
+        doc = frappe.get_doc(dict({"doctype": "Nursery Purchase", "supplier": supplier or self.food, "purchase_date": today(),
+                                   "items": lines or [{"product": self.milk, "qty": 10, "rate": 1.5}]}, **kw))
+        doc.insert()
+        if submit:
+            doc.submit()
+        return doc
+
+    def test_totals_discount_vat_and_due_date(self):
+        doc = self._purchase(lines=[{"product": self.milk, "qty": 10, "rate": 2},
+                                    {"description": "Gaz (bouteille)", "qty": 2, "rate": 25}],
+                             discount_amount=10, tax_rate=19, submit=False)
+        self.assertEqual(doc.total, 70)
+        self.assertAlmostEqual(doc.tax_amount, 11.4)            # 19 % of 60
+        self.assertAlmostEqual(doc.grand_total, 71.4)
+        self.assertEqual(doc.items[0].category, "Food & Groceries")   # from the product
+        self.assertEqual(doc.items[1].category, "Food & Groceries")   # from the supplier / header
+        self.assertEqual(frappe.utils.getdate(doc.due_date), frappe.utils.getdate(add_days(today(), 15)))   # supplier terms: 15 days
+        self.assertEqual(doc.status, "Draft")
+        with self.assertRaises(frappe.ValidationError):  # discount above total
+            doc.discount_amount = 100
+            doc.save()
+
+    def test_payments_and_statuses(self):
+        doc = self._purchase(lines=[{"description": "Peinture salle 2", "qty": 1, "rate": 300}], supplier=self.plumber)
+        self.assertEqual(doc.status, "Unpaid")
+        self.assertEqual(doc.items[0].category, "Maintenance & Repairs")
+        with self.assertRaises(frappe.ValidationError):
+            doc.record_payment(400)
+        doc.record_payment(100, today(), "Cash")
+        doc.reload()
+        self.assertEqual((doc.status, doc.paid_amount, doc.outstanding_amount), ("Partly Paid", 100, 200))
+        doc.record_payment(200, today(), "Cheque", "CHQ-1")
+        doc.reload()
+        self.assertEqual((doc.status, doc.outstanding_amount, len(doc.payments)), ("Paid", 0, 2))
+        doc.cancel()
+        self.assertEqual(frappe.db.get_value("Nursery Purchase", doc.name, "status"), "Cancelled")
+
+    def test_cash_purchase_updates_product_and_overdue_job(self):
+        doc = self._purchase(lines=[{"product": self.milk, "qty": 5, "rate": 1.6}], paid_on_purchase=1, payment_mode="Cash")
+        self.assertEqual(doc.status, "Paid")
+        self.assertEqual(flt(frappe.db.get_value("Nursery Product", self.milk, "last_price")), 1.6)
+        late = self._purchase(purchase_date=add_days(today(), -40), due_date=add_days(today(), -10))
+        self.assertEqual(late.status, "Overdue")
+        frappe.db.set_value("Nursery Purchase", late.name, "status", "Unpaid")
+        from baby_care.baby_care_management.utils.scheduler import refresh_overdue_purchases
+
+        refresh_overdue_purchases()
+        self.assertEqual(frappe.db.get_value("Nursery Purchase", late.name, "status"), "Overdue")
+
+    def test_rules(self):
+        with self.assertRaises(frappe.ValidationError):  # future date
+            self._purchase(purchase_date=add_days(today(), 3), submit=False)
+        self._purchase(supplier_invoice_no="UT-DUP-1", submit=False)
+        with self.assertRaises(frappe.ValidationError):  # same supplier invoice twice
+            self._purchase(supplier_invoice_no="UT-DUP-1", submit=False)
+        with self.assertRaises(frappe.ValidationError):  # duplicate supplier name
+            frappe.get_doc({"doctype": "Nursery Supplier", "supplier_name": frappe.db.get_value("Nursery Supplier", self.food, "supplier_name")}).insert()
+
+    def test_demo_purchases_and_reports(self):
+        statuses = set(frappe.get_all("Nursery Purchase", {"supplier": ("like", "%")}, pluck="status"))
+        self.assertTrue({"Paid", "Partly Paid", "Unpaid", "Overdue", "Draft"} <= statuses, statuses)
+        from baby_care.baby_care_management.report.nursery_purchase_analysis import nursery_purchase_analysis as ana
+        from baby_care.baby_care_management.report.nursery_purchase_register import nursery_purchase_register as reg
+
+        period = {"from_date": add_days(today(), -120), "to_date": today()}
+        _c, rows, _m, _ch, summary = reg.execute(period)
+        total = sum(flt(r.grand_total) for r in rows)
+        self.assertAlmostEqual(summary[1]["value"], total, places=2)
+        for group in ("Supplier", "Category", "Month", "Product"):
+            _c, grouped, _m, chart, _s = ana.execute(dict(period, group_by=group))
+            self.assertAlmostEqual(sum(r.amount for r in grouped), total, places=1, msg=group)
+            self.assertTrue(chart)
+        _c, cats, *_ = ana.execute(dict(period, group_by="Category"))
+        self.assertGreaterEqual(len(cats), 4)
+        _c, one, *_ = reg.execute(dict(period, supplier=self.food))
+        self.assertTrue(one and all("Épicerie" in r.supplier_name for r in one))
+
+    def test_permissions_and_cards(self):
+        from baby_care.baby_care_management.api import dashboard
+
+        frappe.set_user(self.accountant)
+        self.assertGreater(dashboard.purchases_this_year()["value"], 0)
+        frappe.set_user(self.receptionist)
+        doc = self._purchase(submit=False)
+        with self.assertRaises(frappe.PermissionError):
+            doc.submit()
+        frappe.set_user(self.teacher)
+        self.assertFalse(frappe.has_permission("Nursery Purchase", "read"))
+        self.assertEqual(dashboard.purchases_this_year()["value"], 0)
+        with self.assertRaises(frappe.PermissionError):
+            frappe.get_list("Nursery Supplier")
+
+    def test_purchase_desk(self):
+        ws = frappe.get_doc("Workspace", "Nursery Purchases")
+        self.assertEqual(ws.parent_page, "Baby Care Management")
+        self.assertEqual({s.label for s in ws.shortcuts} >= {"New Purchase", "Suppliers", "Purchase Analysis"}, True)
+        self.assertEqual(len(ws.number_cards), 5)
+        self.assertTrue(frappe.db.exists("Dashboard", "Purchases Dashboard"))
+
+
+class TestChildQR(BabyCareTestBase):
+    """QR code of each child: content, image, print format, parent app, access."""
+
+    def test_qr_content_and_image(self):
+        import base64
+
+        from baby_care.baby_care_management.utils import qr
+
+        child = self.kids["Adam"]
+        r = qr.get_child_qr(child)
+        self.assertIn(f"ID: {child}", r["text"])
+        self.assertIn("Adam", r["text"])
+        self.assertIn("+21620111111", r["text"])            # primary parent's phone
+        self.assertIn(f"/app/child/{child}", r["text"])
+        self.assertTrue(base64.b64decode(r["image"].split(",", 1)[1]).startswith(b"\x89PNG"))
+        doc = frappe.get_doc("Child", child)
+        self.assertNotIn(doc.medical_notes or "§§", r["text"])   # no medical details in the code
+
+    def test_id_card_print_format(self):
+        html = frappe.get_print("Child", self.kids["Lina"], "Child ID Card", no_letterhead=1)
+        self.assertIn("data:image/png;base64", html)
+        self.assertIn(self.kids["Lina"], html)
+
+    def test_parent_app_gets_qr_of_own_child_only(self):
+        from baby_care.api import v1
+
+        frappe.set_user("sara@babycare.demo")
+        self.assertTrue(v1.child(self.kids["Adam"])["qr_code"].startswith("data:image/png;base64,"))
+        with self.assertRaises((frappe.PermissionError, frappe.DoesNotExistError)):  # another family's child
+            v1.child(self.kids["Omar"])
+        outsider = _user("ut-qr-out@bc.test", ["Nursery Teacher"])
+        frappe.set_user(outsider)
+        from baby_care.baby_care_management.utils import qr
+
+        with self.assertRaises(frappe.PermissionError):
+            qr.get_child_qr(self.kids["Omar"])

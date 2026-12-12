@@ -148,3 +148,38 @@ def upcoming_birthdays(filters=None):
         if 0 <= (b - t).days <= 30:
             n += 1
     return _card(n, route=["query-report", "Enrolled Children Summary"])
+
+
+# ── purchases ────────────────────────────────────────────────────────────────
+_PUR = {"docstatus": 1}
+
+
+@frappe.whitelist()
+def purchases_this_month(filters=None):
+    f = dict(_PUR, purchase_date=("between", [get_first_day(today()), get_last_day(today())]))
+    return _card(_sum("Nursery Purchase", "grand_total", f), "Currency", route=["query-report", "Nursery Purchase Register"])
+
+
+@frappe.whitelist()
+def purchases_this_year(filters=None):
+    t = getdate(today())
+    f = dict(_PUR, purchase_date=("between", [t.replace(month=1, day=1), t]))
+    return _card(_sum("Nursery Purchase", "grand_total", f), "Currency", route=["query-report", "Nursery Purchase Analysis"])
+
+
+@frappe.whitelist()
+def supplier_outstanding(filters=None):
+    f = dict(_PUR, outstanding_amount=(">", 0))
+    return _card(_sum("Nursery Purchase", "outstanding_amount", f), "Currency",
+                 route=["List", "Nursery Purchase"], route_options={"status": ["in", ["Unpaid", "Partly Paid", "Overdue"]]})
+
+
+@frappe.whitelist()
+def overdue_purchases(filters=None):
+    return _card(_count("Nursery Purchase", dict(_PUR, status="Overdue")), route=["List", "Nursery Purchase"],
+                 route_options={"status": "Overdue"})
+
+
+@frappe.whitelist()
+def active_suppliers(filters=None):
+    return _card(_count("Nursery Supplier", {"is_active": 1}), route=["List", "Nursery Supplier"])

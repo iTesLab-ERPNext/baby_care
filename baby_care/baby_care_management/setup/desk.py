@@ -125,6 +125,7 @@ SHORTCUTS = [
     ("Payments", "Nursery Payment", "DocType"),
     ("Teacher Attendance", "Teacher Attendance", "DocType"),
     ("Salary Slips", "Teacher Salary Slip", "DocType"),
+    ("Purchases", "/app/nursery-purchases", "URL"),
     ("Data Management", "baby-care-data", "Page"),
     ("Parent API", "parent-api", "Page"),
 ]
@@ -174,6 +175,14 @@ SECTIONS = [
         ("Child Attendance", "Child Attendance", D),
         ("Daily Attendance Report", "Attendance Summary", R),
     ]),
+    ("Purchases", [
+        ("Purchases", "Nursery Purchase", D),
+        ("Suppliers", "Nursery Supplier", D),
+        ("Products", "Nursery Product", D),
+        ("Purchase Register", "Nursery Purchase Register", R),
+        ("Purchase Analysis", "Nursery Purchase Analysis", R),
+        ("Purchases Dashboard", "Purchases Dashboard", "Dashboard"),
+    ]),
     ("Human Resources", [
         ("Teacher Attendance", "Teacher Attendance", D),
         ("Salary Slips", "Teacher Salary Slip", D),
@@ -219,6 +228,9 @@ def sync_desk():
     fix_currencies()
     ensure_dashboard()
     build_workspace()
+    from baby_care.baby_care_management.setup import purchase_desk
+
+    purchase_desk.sync()
 
 
 MONEY_CARDS = {"Monthly Revenue", "Quarterly Revenue", "Outstanding Payments"}
@@ -244,6 +256,9 @@ def fix_currencies():
 
 
 def remove_desk():
+    from baby_care.baby_care_management.setup import purchase_desk
+
+    purchase_desk.remove()
     for dt, names in (
         ("Workspace", [WORKSPACE]),
         ("Dashboard", [DASHBOARD]),
@@ -322,6 +337,8 @@ def _target_exists(link_to, link_type):
         return bool(frappe.db.exists("Page", link_to))
     if link_type == "Dashboard":
         return bool(frappe.db.exists("Dashboard", link_to))
+    if link_type == "Workspace":
+        return bool(frappe.db.exists("Workspace", link_to))
     if link_type == "URL":
         return True
     return False
